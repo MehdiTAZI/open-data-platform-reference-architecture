@@ -8,6 +8,7 @@ data:
     import json
     import os
     import time
+    import base64
     import urllib.error
     import urllib.parse
     import urllib.request
@@ -26,12 +27,13 @@ data:
         try:
             token_body = urllib.parse.urlencode({
                 "grant_type": "client_credentials",
-                "client_id": client_id,
-                "client_secret": client_secret,
                 "scope": "PRINCIPAL_ROLE:ALL",
             }).encode()
+            basic = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
             token = json.load(request("POST", "/api/catalog/v1/oauth/tokens", token_body, {
-                "Content-Type": "application/x-www-form-urlencoded"
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Polaris-Realm": realm,
+                "Authorization": f"Basic {basic}",
             }))["access_token"]
             break
         except Exception:
@@ -46,30 +48,48 @@ data:
         "Polaris-Realm": realm,
     }
 
+    payload = {
+        "catalog": {
+            "name": "odp",
+            "type": "INTERNAL",
+            "readOnly": False,
+            "properties": {"default-base-location": "s3://warehouse"},
+            "storageConfigInfo": {
+                "storageType": "S3",
+                "allowedLocations": ["s3://warehouse"],
+                "endpoint": "http://garage.odp-data.svc.cluster.local:3900",
+                "endpointInternal": "http://garage.odp-data.svc.cluster.local:3900",
+                "pathStyleAccess": True,
+                "region": "garage",
+                # Garage has no STS endpoint: without this Polaris tries
+                # AssumeRole to subscope credentials and every table op fails.
+                "stsUnavailable": True
+            }
+        }
+    }
     try:
-        request("GET", "/api/management/v1/catalogs/odp", headers=headers)
-        print("Catalog odp already exists")
+        existing = json.load(request("GET", "/api/management/v1/catalogs/odp", headers=headers))
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
-        payload = {
-            "catalog": {
-                "name": "odp",
-                "type": "INTERNAL",
-                "readOnly": False,
-                "properties": {"default-base-location": "s3://warehouse/iceberg"},
-                "storageConfigInfo": {
-                    "storageType": "S3",
-                    "allowedLocations": ["s3://warehouse"],
-                    "endpoint": "http://garage.odp-data.svc.cluster.local:3900",
-                    "endpointInternal": "http://garage.odp-data.svc.cluster.local:3900",
-                    "pathStyleAccess": True,
-                    "region": "garage"
-                }
-            }
-        }
+        existing = None
+
+    if existing is None:
         request("POST", "/api/management/v1/catalogs", payload, headers)
         print("Created Polaris catalog odp")
+    else:
+        # UpdateCatalogRequest is not the create shape: it needs the current
+        # entity version (optimistic locking) plus the fields to change.
+        update = {
+            "currentEntityVersion": existing["entityVersion"],
+            "properties": payload["catalog"]["properties"],
+            "storageConfigInfo": payload["catalog"]["storageConfigInfo"],
+        }
+        try:
+            request("PUT", "/api/management/v1/catalogs/odp", update, headers)
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"Catalog update failed: {exc.code} {exc.read().decode()}")
+        print("Updated existing Polaris catalog odp")
 
     config = json.load(request("GET", "/api/catalog/v1/config?warehouse=odp", headers={
         "Authorization": f"Bearer {token}", "Polaris-Realm": realm
