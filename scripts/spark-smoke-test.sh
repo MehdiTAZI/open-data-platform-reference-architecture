@@ -17,7 +17,7 @@ kubectl -n odp-data exec deployment/spark-client -- /bin/bash -ec "
     --conf spark.kubernetes.container.image.pullPolicy=IfNotPresent \\
     --conf spark.executor.instances=1 \\
     --conf spark.executor.cores=1 \\
-    --conf spark.executor.memory=384m \\
+    --conf spark.executor.memory=512m \\
     --conf spark.driver.host=\$(hostname -i) \\
     --conf spark.driver.bindAddress=0.0.0.0 \\
     local://\$jar 5
