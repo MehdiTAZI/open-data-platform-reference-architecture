@@ -34,6 +34,11 @@ spec:
             - {name: OFFSET_STORAGE_REPLICATION_FACTOR, value: "1"}
             - {name: STATUS_STORAGE_REPLICATION_FACTOR, value: "1"}
             - {name: OFFSET_FLUSH_INTERVAL_MS, value: "5000"}
+            # The image defaults to -Xmx2G, above the 1Gi container limit (OOMKilled).
+            - {name: HEAP_OPTS, value: "-Xms256m -Xmx768m"}
+            # Skip the slow reflective plugin scan (default hybrid_warn); Debezium
+            # connectors ship ServiceLoader manifests.
+            - {name: CONNECT_PLUGIN_DISCOVERY, value: "service_load"}
           ports:
             - {name: rest, containerPort: 8083}
           startupProbe:
