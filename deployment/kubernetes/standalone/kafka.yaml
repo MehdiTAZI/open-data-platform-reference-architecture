@@ -66,6 +66,9 @@ metadata:
   name: kafka
   namespace: odp-data
 spec:
+  # The controller quorum voter is this Service's DNS name: it must resolve
+  # before the pod is Ready, or KRaft can never reach itself and start.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: kafka
   ports:

@@ -150,11 +150,17 @@ def merge_deletes(spark: SparkSession, table_name: str, deletes: DataFrame) -> i
     count = deletes.select("order_id").distinct().count()
     if count == 0 or not spark.catalog.tableExists(table_name):
         return count
-    deletes.select("order_id").distinct().createOrReplaceTempView("cdc_order_deletes")
+    # Inside foreachBatch the batch DataFrame belongs to a cloned session, so a
+    # session temp view would be invisible to `spark`: use a global temp view.
+    # localCheckpoint() materializes the micro-batch and drops its lineage, whose
+    # Iceberg TableReference (from the processed-events anti-join) MERGE cannot plan.
+    deletes.select("order_id").distinct().localCheckpoint().createOrReplaceGlobalTempView(
+        "cdc_order_deletes"
+    )
     spark.sql(
         f"""
         MERGE INTO {table_name} target
-        USING cdc_order_deletes source
+        USING global_temp.cdc_order_deletes source
         ON target.order_id = source.order_id
         WHEN MATCHED THEN DELETE
         """
@@ -170,11 +176,12 @@ def merge_upserts(spark: SparkSession, table_name: str, valid: DataFrame) -> int
     if not spark.catalog.tableExists(table_name):
         source.writeTo(table_name).using("iceberg").create()
         return count
-    source.createOrReplaceTempView("cdc_order_upserts")
+    # See merge_deletes: global temp view + localCheckpoint() for the same reasons.
+    source.localCheckpoint().createOrReplaceGlobalTempView("cdc_order_upserts")
     spark.sql(
         f"""
         MERGE INTO {table_name} target
-        USING cdc_order_upserts source
+        USING global_temp.cdc_order_upserts source
         ON target.order_id = source.order_id
         WHEN MATCHED THEN UPDATE SET
           customer_id = source.customer_id,
