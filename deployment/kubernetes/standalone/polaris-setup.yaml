@@ -61,8 +61,9 @@ data:
                 "endpointInternal": "http://garage.odp-data.svc.cluster.local:3900",
                 "pathStyleAccess": True,
                 "region": "garage",
-                # Garage has no STS endpoint: without this Polaris tries
-                # AssumeRole to subscope credentials and every table op fails.
+                # Standalone only: Garage has no STS endpoint, so without this Polaris
+                # tries AssumeRole to subscope credentials and every table op fails.
+                # Do not copy to AWS S3 deployments.
                 "stsUnavailable": True
             }
         }
