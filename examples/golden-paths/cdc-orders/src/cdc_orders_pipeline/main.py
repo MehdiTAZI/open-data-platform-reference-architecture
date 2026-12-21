@@ -150,21 +150,31 @@ def merge_deletes(spark: SparkSession, table_name: str, deletes: DataFrame) -> i
     count = deletes.select("order_id").distinct().count()
     if count == 0 or not spark.catalog.tableExists(table_name):
         return count
-    # Inside foreachBatch the batch DataFrame belongs to a cloned session, so a
-    # session temp view would be invisible to `spark`: use a global temp view.
-    # localCheckpoint() materializes the micro-batch and drops its lineage, whose
-    # Iceberg TableReference (from the processed-events anti-join) MERGE cannot plan.
-    deletes.select("order_id").distinct().localCheckpoint().createOrReplaceGlobalTempView(
-        "cdc_order_deletes"
-    )
-    spark.sql(
-        f"""
-        MERGE INTO {table_name} target
-        USING global_temp.cdc_order_deletes source
-        ON target.order_id = source.order_id
-        WHEN MATCHED THEN DELETE
-        """
-    )
+    # Inside foreachBatch the batch DataFrame belongs to a cloned session; register
+    # the temp view and run MERGE through that same session so it stays isolated.
+    # localCheckpoint() is still required because MERGE cannot plan the Iceberg
+    # TableReference from the processed-events anti-join ("No plan for
+    # TableReference"). If an executor is lost after localCheckpoint(), the
+    # micro-batch fails and the whole job replays from the Kafka offsets and the
+    # processed events table, which is safe because processing is idempotent.
+    batch_session = deletes.sparkSession
+    view_name = "cdc_order_deletes"
+    deletes.select("order_id").distinct().localCheckpoint().createOrReplaceTempView(view_name)
+    try:
+        batch_session.sql(
+            f"""
+            MERGE INTO {table_name} target
+            USING {view_name} source
+            ON target.order_id = source.order_id
+            WHEN MATCHED THEN DELETE
+            """
+        )
+    finally:
+        batch_session.catalog.dropTempView(view_name)
+    if batch_session is not spark:
+        # Keep the outer session's Iceberg table cache in sync after merging
+        # through the cloned foreachBatch session.
+        spark.sql(f"REFRESH TABLE {table_name}")
     return count
 
 
@@ -176,37 +186,45 @@ def merge_upserts(spark: SparkSession, table_name: str, valid: DataFrame) -> int
     if not spark.catalog.tableExists(table_name):
         source.writeTo(table_name).using("iceberg").create()
         return count
-    # See merge_deletes: global temp view + localCheckpoint() for the same reasons.
-    source.localCheckpoint().createOrReplaceGlobalTempView("cdc_order_upserts")
-    spark.sql(
-        f"""
-        MERGE INTO {table_name} target
-        USING global_temp.cdc_order_upserts source
-        ON target.order_id = source.order_id
-        WHEN MATCHED THEN UPDATE SET
-          customer_id = source.customer_id,
-          order_ts = source.order_ts,
-          status = source.status,
-          amount = source.amount,
-          country = source.country,
-          order_date = source.order_date,
-          _event_id = source._event_id,
-          _source_lsn = source._source_lsn,
-          _source_tx_id = source._source_tx_id,
-          _source_ts = source._source_ts,
-          _cdc_op = source._cdc_op,
-          _kafka_topic = source._kafka_topic,
-          _kafka_partition = source._kafka_partition,
-          _kafka_offset = source._kafka_offset,
-          _run_id = source._run_id,
-          _pipeline = source._pipeline,
-          _contract_version = source._contract_version,
-          _source_system = source._source_system,
-          _ingested_at = source._ingested_at,
-          _record_hash = source._record_hash
-        WHEN NOT MATCHED THEN INSERT *
-        """
-    )
+    # See merge_deletes: register and execute on the DataFrame's own session,
+    # and keep localCheckpoint() so MERGE can plan the source without TableReference.
+    batch_session = source.sparkSession
+    view_name = "cdc_order_upserts"
+    source.localCheckpoint().createOrReplaceTempView(view_name)
+    try:
+        batch_session.sql(
+            f"""
+            MERGE INTO {table_name} target
+            USING {view_name} source
+            ON target.order_id = source.order_id
+            WHEN MATCHED THEN UPDATE SET
+              customer_id = source.customer_id,
+              order_ts = source.order_ts,
+              status = source.status,
+              amount = source.amount,
+              country = source.country,
+              order_date = source.order_date,
+              _event_id = source._event_id,
+              _source_lsn = source._source_lsn,
+              _source_tx_id = source._source_tx_id,
+              _source_ts = source._source_ts,
+              _cdc_op = source._cdc_op,
+              _kafka_topic = source._kafka_topic,
+              _kafka_partition = source._kafka_partition,
+              _kafka_offset = source._kafka_offset,
+              _run_id = source._run_id,
+              _pipeline = source._pipeline,
+              _contract_version = source._contract_version,
+              _source_system = source._source_system,
+              _ingested_at = source._ingested_at,
+              _record_hash = source._record_hash
+            WHEN NOT MATCHED THEN INSERT *
+            """
+        )
+    finally:
+        batch_session.catalog.dropTempView(view_name)
+    if batch_session is not spark:
+        spark.sql(f"REFRESH TABLE {table_name}")
     return count
 
 
