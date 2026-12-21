@@ -158,7 +158,9 @@ spec:
         values: [spark-client, batch-orders, cdc-orders]
   egress:
     - to:
-        - ipBlock: {cidr: 0.0.0.0/0}
+        # Standalone placeholder; scripts/local-up.sh replaces this with the
+        # cluster's kubernetes endpoint /32 IP before applying.
+        - ipBlock: {cidr: 192.0.2.1/32}
       # NetworkPolicy matches the API server endpoint port after Service DNAT:
       # 443 is the Service port, kind/kubeadm API servers listen on 6443.
       ports:
@@ -177,7 +179,9 @@ spec:
       app.kubernetes.io/name: airflow
   egress:
     - to:
-        - ipBlock: {cidr: 0.0.0.0/0}
+        # Standalone placeholder; scripts/local-up.sh replaces this with the
+        # cluster's kubernetes endpoint /32 IP before applying.
+        - ipBlock: {cidr: 192.0.2.1/32}
       # 443 is the Service port, kind/kubeadm API servers listen on 6443.
       ports:
         - {protocol: TCP, port: 443}
