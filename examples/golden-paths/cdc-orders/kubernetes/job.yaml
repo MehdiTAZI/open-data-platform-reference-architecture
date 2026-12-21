@@ -26,6 +26,8 @@ spec:
           command: ["/bin/bash", "-ec"]
           args:
             - |
+              # Standalone only: Garage rejects default AWS SDK v2 checksums;
+              # production on AWS S3 should keep the defaults.
               exec /opt/spark/bin/spark-submit \
                 --master k8s://https://kubernetes.default.svc \
                 --deploy-mode client \
@@ -37,6 +39,8 @@ spec:
                 --conf spark.executor.instances=1 \
                 --conf spark.executor.cores=1 \
                 --conf spark.executor.memory=768m \
+                --conf spark.executorEnv.AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED \
+                --conf spark.executorEnv.AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED \
                 --conf spark.driver.host="${POD_IP}" \
                 --conf spark.driver.bindAddress=0.0.0.0 \
                 local:///opt/odp/jobs/cdc-orders/cdc_orders.py
@@ -51,6 +55,10 @@ spec:
               valueFrom: {secretKeyRef: {name: garage-credentials, key: access-key}}
             - name: GARAGE_SECRET_KEY
               valueFrom: {secretKeyRef: {name: garage-credentials, key: secret-key}}
+            # Standalone only: Garage rejects default AWS SDK v2 checksums;
+            # production on AWS S3 should keep the defaults.
+            - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: WHEN_REQUIRED}
+            - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: WHEN_REQUIRED}
           resources:
             requests: {cpu: 250m, memory: 1Gi}
             limits: {cpu: "2", memory: 3Gi}

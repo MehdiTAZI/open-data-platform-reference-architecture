@@ -56,6 +56,10 @@ spec:
               valueFrom: {secretKeyRef: {name: garage-credentials, key: access-key}}
             - name: GARAGE_SECRET_KEY
               valueFrom: {secretKeyRef: {name: garage-credentials, key: secret-key}}
+            # Standalone only: Garage rejects default AWS SDK v2 checksums;
+            # production on AWS S3 should keep the defaults.
+            - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: WHEN_REQUIRED}
+            - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: WHEN_REQUIRED}
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {cpu: "1", memory: 1536Mi}

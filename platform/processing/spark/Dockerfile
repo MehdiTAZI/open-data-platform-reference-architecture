@@ -45,10 +45,4 @@ RUN set -eux; \
     test -f "/opt/spark/jars/org.apache.spark_spark-token-provider-kafka-0-10_${SCALA_BINARY_VERSION}-${SPARK_VERSION}.jar"; \
     rm -rf /tmp/ivy /tmp/resolve-kafka.py
 
-# Garage (the standalone S3 store) rejects the CRC32 payload checksums that
-# AWS SDK v2 sends by default; only send them when an API requires it.
-# Set in the image so drivers and executors on Kubernetes all inherit it.
-ENV AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED \
-    AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
-
 USER 185
