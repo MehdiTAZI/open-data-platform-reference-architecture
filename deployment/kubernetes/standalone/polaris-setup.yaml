@@ -78,18 +78,35 @@ data:
         request("POST", "/api/management/v1/catalogs", payload, headers)
         print("Created Polaris catalog odp")
     else:
-        # UpdateCatalogRequest is not the create shape: it needs the current
-        # entity version (optimistic locking) plus the fields to change.
-        update = {
-            "currentEntityVersion": existing["entityVersion"],
-            "properties": payload["catalog"]["properties"],
-            "storageConfigInfo": payload["catalog"]["storageConfigInfo"],
-        }
-        try:
-            request("PUT", "/api/management/v1/catalogs/odp", update, headers)
-        except urllib.error.HTTPError as exc:
-            raise SystemExit(f"Catalog update failed: {exc.code} {exc.read().decode()}")
-        print("Updated existing Polaris catalog odp")
+        existing_properties = dict(existing.get("properties") or {})
+        merged_properties = dict(existing_properties)
+        for key, value in payload["catalog"]["properties"].items():
+            if key == "default-base-location" and existing_properties.get(key):
+                continue
+            merged_properties[key] = value
+
+        desired_storage = payload["catalog"]["storageConfigInfo"]
+        existing_storage = existing.get("storageConfigInfo") or {}
+        properties_changed = merged_properties != existing_properties
+        storage_changed = any(
+            existing_storage.get(key) != value for key, value in desired_storage.items()
+        )
+
+        if not properties_changed and not storage_changed:
+            print("Polaris catalog odp is already up to date")
+        else:
+            # UpdateCatalogRequest is not the create shape: it needs the current
+            # entity version (optimistic locking) plus the fields to change.
+            update = {
+                "currentEntityVersion": existing["entityVersion"],
+                "properties": merged_properties,
+                "storageConfigInfo": desired_storage,
+            }
+            try:
+                request("PUT", "/api/management/v1/catalogs/odp", update, headers)
+            except urllib.error.HTTPError as exc:
+                raise SystemExit(f"Catalog update failed: {exc.code} {exc.read().decode()}")
+            print("Updated existing Polaris catalog odp")
 
     config = json.load(request("GET", "/api/catalog/v1/config?warehouse=odp", headers={
         "Authorization": f"Bearer {token}", "Polaris-Realm": realm
