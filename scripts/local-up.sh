@@ -10,6 +10,15 @@ else
   kind create cluster --config "$config"
 fi
 
+# Read the real Kubernetes API server endpoint IP so standalone egress policies
+# allow only that /32 instead of 0.0.0.0/0.
+API_SERVER_IP="$(kubectl -n default get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}')"
+if ! [[ "$API_SERVER_IP" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+  echo "Failed to determine Kubernetes API server endpoint IP (got: '$API_SERVER_IP')" >&2
+  exit 1
+fi
+export API_SERVER_IP
+
 kubectl apply -f deployment/kubernetes/base/namespaces.yaml
 ./scripts/local-secrets.sh
 
@@ -22,7 +31,15 @@ kubectl -n odp-data create secret generic polaris-client-credentials \
 ./scripts/build-local-images.sh
 
 kubectl -n odp-system delete job polaris-bootstrap polaris-catalog-setup --ignore-not-found >/dev/null 2>&1 || true
-kubectl apply -k deployment/kubernetes/standalone
+rendered_manifests="$(mktemp)"
+trap 'rm -f "$rendered_manifests"' EXIT
+kubectl kustomize deployment/kubernetes/standalone \
+  | sed "s|cidr: 192.0.2.1/32|cidr: ${API_SERVER_IP}/32|g" > "$rendered_manifests"
+if grep -q '192\.0\.2\.1/32' "$rendered_manifests" || [[ "$(grep -cF "cidr: ${API_SERVER_IP}/32" "$rendered_manifests")" -lt 2 ]]; then
+  echo "Failed to render API server IP (${API_SERVER_IP}/32) into standalone network policies" >&2
+  exit 1
+fi
+kubectl apply -f "$rendered_manifests"
 
 echo "Waiting for standalone services..."
 kubectl -n odp-data rollout status deployment/postgres --timeout=180s

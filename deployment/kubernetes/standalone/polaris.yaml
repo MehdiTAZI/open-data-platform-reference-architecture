@@ -74,8 +74,13 @@ spec:
               valueFrom: {secretKeyRef: {name: polaris-db-credentials, key: username}}
             - name: QUARKUS_DATASOURCE_PASSWORD
               valueFrom: {secretKeyRef: {name: polaris-db-credentials, key: password}}
+            - {name: POLARIS_REALM_CONTEXT_REALMS, value: "odp"}
+            - {name: POLARIS_REALM_CONTEXT_HEADER_NAME, value: "Polaris-Realm"}
             - {name: POLARIS_REALM_CONTEXT_REQUIRE_HEADER, value: "true"}
             - {name: AWS_REGION, value: garage}
+            # Garage rejects the AWS SDK v2 default CRC32 payload checksums.
+            - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: WHEN_REQUIRED}
+            - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: WHEN_REQUIRED}
             - name: AWS_ACCESS_KEY_ID
               valueFrom: {secretKeyRef: {name: polaris-storage-credentials, key: access-key}}
             - name: AWS_SECRET_ACCESS_KEY

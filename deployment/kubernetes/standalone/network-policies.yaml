@@ -150,14 +150,22 @@ metadata:
   name: allow-spark-kubernetes-api
   namespace: odp-data
 spec:
+  # Every pod that runs a Spark driver on Kubernetes needs the API server.
   podSelector:
-    matchLabels:
-      app.kubernetes.io/name: spark-client
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [spark-client, batch-orders, cdc-orders]
   egress:
     - to:
-        - ipBlock: {cidr: 0.0.0.0/0}
+        # Standalone placeholder; scripts/local-up.sh replaces this with the
+        # cluster's kubernetes endpoint /32 IP before applying.
+        - ipBlock: {cidr: 192.0.2.1/32}
+      # NetworkPolicy matches the API server endpoint port after Service DNAT:
+      # 443 is the Service port, kind/kubeadm API servers listen on 6443.
       ports:
         - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
   policyTypes: [Egress]
 ---
 apiVersion: networking.k8s.io/v1
@@ -171,7 +179,53 @@ spec:
       app.kubernetes.io/name: airflow
   egress:
     - to:
-        - ipBlock: {cidr: 0.0.0.0/0}
+        # Standalone placeholder; scripts/local-up.sh replaces this with the
+        # cluster's kubernetes endpoint /32 IP before applying.
+        - ipBlock: {cidr: 192.0.2.1/32}
+      # 443 is the Service port, kind/kubeadm API servers listen on 6443.
       ports:
         - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
+  policyTypes: [Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-garage-ingress-polaris
+  namespace: odp-data
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: odp-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: polaris
+      ports:
+        - {protocol: TCP, port: 3900}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-polaris-egress-garage
+  namespace: odp-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: polaris
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: odp-data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - {protocol: TCP, port: 3900}
   policyTypes: [Egress]
